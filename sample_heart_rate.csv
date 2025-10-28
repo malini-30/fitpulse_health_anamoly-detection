@@ -1,0 +1,98 @@
+# File: main.py
+import streamlit as st
+import pandas as pd
+import json
+
+# Import the Milestone 2 pipeline
+from pipeline import FeatureModelingPipeline
+
+def main():
+    st.set_page_config(page_title="FitPulse Health Analysis", layout="wide")
+    st.title("🏃 FitPulse Health Analysis")
+
+    # --- Sidebar for Configuration ---
+    st.sidebar.title("⚙️ Configuration")
+    st.sidebar.header("Data Upload")
+    
+    # --- CHANGE 1: Allow both CSV and JSON file types ---
+    uploaded_file = st.sidebar.file_uploader(
+        "Upload fitness data (CSV or JSON)", 
+        type=['csv', 'json']
+    )
+
+    st.sidebar.header("🔬 Milestone 2: Analysis Settings")
+    window_size = st.sidebar.slider("Feature Window Size (minutes)", 10, 120, 30, 10)
+    clustering_method = st.sidebar.selectbox("Clustering Method", ['kmeans', 'dbscan'])
+    n_clusters = 3
+    if clustering_method == 'kmeans':
+        n_clusters = st.sidebar.slider("Number of Clusters (KMeans)", 2, 10, 3)
+
+    # --- Main Application Body ---
+    if uploaded_file:
+        try:
+            st.success(f"File uploaded: {uploaded_file.name}")
+            processed_data = {}
+
+            # --- CHANGE 2: Add logic to handle either CSV or JSON ---
+            if uploaded_file.name.endswith('.csv'):
+                df = pd.read_csv(uploaded_file)
+                df['timestamp'] = pd.to_datetime(df['timestamp'])
+                
+                # Auto-detect data type from CSV columns
+                data_type = None
+                if 'bpm' in df.columns or 'heart_rate' in df.columns:
+                    data_type = 'heart_rate'
+                    # Standardize column name for the pipeline
+                    if 'heart_rate' in df.columns:
+                        df = df.rename(columns={'heart_rate': 'bpm'})
+                elif 'steps' in df.columns:
+                    data_type = 'steps'
+
+                if data_type:
+                    processed_data[data_type] = df
+                else:
+                    st.error("Could not determine data type from CSV columns. Please ensure columns are named 'bpm' or 'steps'.")
+                    return
+
+            elif uploaded_file.name.endswith('.json'):
+                json_data = json.load(uploaded_file)
+                if "heart_rate_data" in json_data and json_data["heart_rate_data"]:
+                    df_hr = pd.DataFrame(json_data["heart_rate_data"])
+                    df_hr['timestamp'] = pd.to_datetime(df_hr['timestamp'])
+                    processed_data['heart_rate'] = df_hr
+                
+                if "step_data" in json_data and json_data["step_data"]:
+                    df_steps = pd.DataFrame(json_data["step_data"])
+                    df_steps['timestamp'] = pd.to_datetime(df_steps['timestamp'])
+                    processed_data['steps'] = df_steps
+            
+            # --- End of Changes ---
+
+            if not processed_data:
+                st.error("No compatible data could be loaded from the file.")
+                return
+
+            st.subheader("📊 Raw Data Preview")
+            for name, df_preview in processed_data.items():
+                st.write(f"**{name.replace('_', ' ').title()} Data**")
+                st.dataframe(df_preview.head())
+
+            st.markdown("---")
+            if st.button("🚀 Run Advanced Analysis Pipeline", type="primary"):
+                pipeline = FeatureModelingPipeline()
+                with st.spinner("Running advanced analysis... This may take a moment."):
+                    results = pipeline.run_complete_milestone2(
+                        processed_data=processed_data,
+                        window_size=window_size,
+                        clustering_method=clustering_method,
+                        n_clusters=n_clusters
+                    )
+                st.session_state.milestone2_results = results
+
+        except Exception as e:
+            st.error(f"An error occurred: {e}")
+    else:
+        st.info("👋 Welcome! Please upload your fitness data file (CSV or JSON) to begin.")
+
+if __name__ == "__main__":
+    main()
